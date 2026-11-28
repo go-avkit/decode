@@ -227,18 +227,11 @@ func (m *psMixer) step32(n int, dl *psDecLayout, l, r *psPlanes) {
 		st.mix.Run(st.g32[:], st.tg32[:], sp, &d, floats.Split32{Re: l[0][:], Im: l[1][:]}, floats.Split32{Re: r[0][:], Im: r[1][:]})
 	}
 	// the phase bands, after the kernel (whose last vectors may write rows past a run)
+	srcRe := [3][]float32{psSrcAllPass: st.apOut[0][:], psSrcLong: lgRe[:], psSrcShort: shRe[:]}
+	srcIm := [3][]float32{psSrcAllPass: st.apOut[1][:], psSrcLong: lgIm[:], psSrcShort: shIm[:]}
 	for _, sg := range st.mixPh {
 		a, e, b := int(sg.start), int(sg.end), sg.band
-		var dRe, dIm []float32
-		switch sg.src {
-		case psSrcAllPass:
-			dRe, dIm = st.apOut[0][a:e], st.apOut[1][a:e]
-		case psSrcLong:
-			dRe, dIm = lgRe[a:e], lgIm[a:e]
-		default:
-			dRe, dIm = shRe[a:e], shIm[a:e]
-		}
-		m.mixPhased32(n, a, e, b, dl, sRe, sIm, dRe, dIm, l, r)
+		m.mixPhased32(n, a, e, b, dl, sRe, sIm, srcRe[sg.src][a:e], srcIm[sg.src][a:e], l, r)
 	}
 	m.tick++
 }

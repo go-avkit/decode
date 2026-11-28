@@ -120,4 +120,11 @@ func TestPSMixPlanCached(t *testing.T) {
 	if st.mix == p || st.mixNPh != 4 {
 		t.Error("a new phase band count kept the old plan")
 	}
+	// a table the kernel refuses (a band past the plan's bands) is a bug, never a silent fallback
+	defer func() {
+		if recover() == nil {
+			t.Fatal("mixPlan32 accepted a segment of a band past psMaxBands")
+		}
+	}()
+	new(psStage32).mixPlan32(&psDecLayout{segs: []psMixSeg{{start: 0, end: 4, band: psMaxBands, src: psSrcAllPass}}}, false, 0)
 }
