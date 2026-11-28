@@ -20,7 +20,13 @@ import (
 // the largest magnitude that entered the row (TestPSStage32AgainstOracle measures it).
 
 // psPlanes is the rows of a slot as two float32 planes, real then imaginary.
-type psPlanes [2][psMaxRows]float32
+//
+// Every plane the mixing kernel touches holds psMixPad elements more than the rows: the kernel
+// (floats.PSMixPlan32) may read and write up to that many rows past the last run.
+type psPlanes [2][psMaxRows + psMixPad]float32
+
+// psMixPad is the slack floats.PSMixPlan32.Run requires past the last row of every plane.
+const psMixPad = 7
 
 // Kinds of the source of a row's decorrelated signal.
 const (
@@ -38,12 +44,49 @@ type psMixSeg struct{ start, end, band, src uint8 }
 // slots), the rings of the three links, the output of the all-pass rows and the plan that
 // proves their memory.
 type psStage32 struct {
-	in      [2][(psHist + 1) * psMaxRows]float32
+	in      [2][(psHist+1)*psMaxRows + psMixPad]float32
 	w       [3][2][(psLinkMaxDelay + 1) * psMaxAllPass]float32
-	apOut   [2][psMaxAllPass]float32
+	apOut   [2][psMaxAllPass + psMixPad]float32
 	plan    *floats.AllPass3Plan32
 	planFor *psDecLayout
 	planMix *psStage32
+
+	// the mixing kernel's plan (the runs of the layout outside the phase bands), its phased
+	// segments and the key it was built for, and the float32 gains of the slot
+	mix       *floats.PSMixPlan32
+	mixPh     []psMixSeg
+	mixFor    *psDecLayout
+	mixPhased bool
+	mixNPh    int
+	g32       [4 * psMaxBands]float32
+	tg32      [psMaxBands]float32
+}
+
+// mixPlan32 is the plan of the mixing kernel for layout dl and the phase bands of the frame:
+// the segments outside the phase bands go to the kernel, the others to mixPhased32. It holds
+// no pointer to the stage, so a copy of the stage may share it.
+func (s *psStage32) mixPlan32(dl *psDecLayout, phased bool, nPh int) {
+	if s.mixFor == dl && s.mixPhased == phased && s.mixNPh == nPh && (s.mix != nil || s.mixPh != nil) {
+		return
+	}
+	var runs []floats.PSMixRun
+	s.mixPh = s.mixPh[:0]
+	for _, sg := range dl.segs {
+		if phased && int(sg.band) < nPh {
+			s.mixPh = append(s.mixPh, sg)
+			continue
+		}
+		runs = append(runs, floats.PSMixRun{Start: int(sg.start), End: int(sg.end), Band: int(sg.band), Src: int(sg.src)})
+	}
+	s.mix = nil
+	if len(runs) > 0 {
+		p, err := floats.NewPSMixPlan32(runs, psMaxBands)
+		if err != nil {
+			panic(err) // the layout tables are fixed: a refusal is a bug
+		}
+		s.mix = p
+	}
+	s.mixFor, s.mixPhased, s.mixNPh = dl, phased, nPh
 }
 
 func (dl *psDecLayout) initStage32() {
@@ -103,7 +146,7 @@ func (s *psStage32) allPassPlan32(dl *psDecLayout) *floats.AllPass3Plan32 {
 }
 
 func (s *psStage32) reset() {
-	s.in = [2][(psHist + 1) * psMaxRows]float32{}
+	s.in = [2][(psHist+1)*psMaxRows + psMixPad]float32{}
 	s.w = [3][2][(psLinkMaxDelay + 1) * psMaxAllPass]float32{}
 }
 
@@ -160,13 +203,31 @@ func (m *psMixer) step32(n int, dl *psDecLayout, l, r *psPlanes) {
 	t := m.tick
 	const ring = psHist + 1
 	sRe, sIm := st.inSlot(t)
+	o0 := (t % ring) * psMaxRows
 	if dl.nAP > 0 {
 		st.allPassPlan32(dl).RunTick(t)
 	}
 	lgRe, lgIm := st.inSlot(t + ring - psLongDelay)
 	shRe, shIm := st.inSlot(t + ring - psShortDelay)
-	gn, tn := &m.gain[n], &m.tg[n]
-	for _, sg := range dl.segs {
+	st.mixPlan32(dl, m.phased, m.nPh)
+	// the segments outside the phase bands, the whole slot in one kernel call
+	if st.mix != nil {
+		gn, tn := &m.gain[n], &m.tg[n]
+		for b := 0; b < dl.nb; b++ {
+			g := &gn[b]
+			st.g32[4*b+0], st.g32[4*b+1], st.g32[4*b+2], st.g32[4*b+3] = float32(g[psGLs]), float32(g[psGLd]), float32(g[psGRs]), float32(g[psGRd])
+			st.tg32[b] = float32(tn[b])
+		}
+		sp := floats.Split32{Re: st.in[0][o0:], Im: st.in[1][o0:]}
+		d := [3]floats.Split32{
+			{Re: st.apOut[0][:], Im: st.apOut[1][:]},
+			{Re: st.in[0][(t+ring-psLongDelay)%ring*psMaxRows:], Im: st.in[1][(t+ring-psLongDelay)%ring*psMaxRows:]},
+			{Re: st.in[0][(t+ring-psShortDelay)%ring*psMaxRows:], Im: st.in[1][(t+ring-psShortDelay)%ring*psMaxRows:]},
+		}
+		st.mix.Run(st.g32[:], st.tg32[:], sp, &d, floats.Split32{Re: l[0][:], Im: l[1][:]}, floats.Split32{Re: r[0][:], Im: r[1][:]})
+	}
+	// the phase bands, after the kernel (whose last vectors may write rows past a run)
+	for _, sg := range st.mixPh {
 		a, e, b := int(sg.start), int(sg.end), sg.band
 		var dRe, dIm []float32
 		switch sg.src {
@@ -177,28 +238,9 @@ func (m *psMixer) step32(n int, dl *psDecLayout, l, r *psPlanes) {
 		default:
 			dRe, dIm = shRe[a:e], shIm[a:e]
 		}
-		g := &gn[b]
-		if m.phased && int(b) < m.nPh {
-			m.mixPhased32(n, a, e, b, dl, sRe, sIm, dRe, dIm, l, r)
-			continue
-		}
-		tg := tn[b]
-		gLs, gLd, gRs, gRd := float32(g[psGLs]), float32(g[psGLd]*tg), float32(g[psGRs]), float32(g[psGRd]*tg)
-		mixSeg32(gLs, gLd, gRs, gRd, sRe[a:e], dRe, l[0][a:e], r[0][a:e])
-		mixSeg32(gLs, gLd, gRs, gRd, sIm[a:e], dIm, l[1][a:e], r[1][a:e])
+		m.mixPhased32(n, a, e, b, dl, sRe, sIm, dRe, dIm, l, r)
 	}
 	m.tick++
-}
-
-// mixSeg32 is l = gLs s + gLd d and r = gRs s + gRd d on one component of a run of rows
-// that share their gains (the transient gain already in gLd and gRd).
-func mixSeg32(gLs, gLd, gRs, gRd float32, s, d, l, r []float32) {
-	d, l, r = d[:len(s)], l[:len(s)], r[:len(s)]
-	for i, sv := range s {
-		dv := d[i]
-		l[i] = gLs*sv + gLd*dv
-		r[i] = gRs*sv + gRd*dv
-	}
 }
 
 // mixPhased32 is mixPhased on the rows [a, e) of a phase band: the complex gains of the slot,
