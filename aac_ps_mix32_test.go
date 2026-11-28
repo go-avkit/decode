@@ -90,3 +90,41 @@ func TestPSStage32Bound(t *testing.T) {
 	}
 	t.Logf("largest over the scenarios %.3e (2^%.2f)", worstAll, math.Log2(worstAll))
 }
+
+// TestPSMixPlanCached asserts that mixPlan32 keeps the plan for the same layout and phase
+// mode (the plan is built once per layout, not once per slot) and rebuilds it as soon as the
+// layout, the phase mode or the number of phase bands changes.
+func TestPSMixPlanCached(t *testing.T) {
+	st := new(psStage32)
+	dl0, dl1 := psDecLayouts[0], psDecLayouts[1]
+	st.mixPlan32(dl0, false, 0)
+	p := st.mix
+	if p == nil {
+		t.Fatal("no plan after mixPlan32")
+	}
+	st.mixPlan32(dl0, false, 0)
+	if st.mix != p {
+		t.Error("the plan of an unchanged layout was rebuilt")
+	}
+	st.mixPlan32(dl1, false, 0)
+	if st.mix == p || st.mixFor != dl1 {
+		t.Error("a new layout kept the old plan")
+	}
+	p = st.mix
+	st.mixPlan32(dl1, true, 3)
+	if st.mix == p || !st.mixPhased || st.mixNPh != 3 {
+		t.Error("a new phase mode kept the old plan")
+	}
+	p = st.mix
+	st.mixPlan32(dl1, true, 4)
+	if st.mix == p || st.mixNPh != 4 {
+		t.Error("a new phase band count kept the old plan")
+	}
+	// a table the kernel refuses (a band past the plan's bands) is a bug, never a silent fallback
+	defer func() {
+		if recover() == nil {
+			t.Fatal("mixPlan32 accepted a segment of a band past psMaxBands")
+		}
+	}()
+	new(psStage32).mixPlan32(&psDecLayout{segs: []psMixSeg{{start: 0, end: 4, band: psMaxBands, src: psSrcAllPass}}}, false, 0)
+}
