@@ -578,8 +578,12 @@ two- and four-thread columns were not measured again (one core).
 With go-avkit/vpx v0.4.0 (AVX2 vertical 8-tap convolve, kernels v0.23.0), same method, the
 one-thread figures are VP9 one tile 6053 to 5332 us (1.14x) and four tiles 6060 to 5373 us
 (1.13x), VP8 still about 5000 us. For scale, libvpx v1.17.0 decodes the same clip in 2648 us
-(VP9 one tile), 2534 us (four tiles) and 2281 us (VP8) on one core; the VP8 loop filter and
-six-tap kernels are the next step.
+(VP9 one tile), 2534 us (four tiles) and 2281 us (VP8) on one core.
+
+With go-avkit/vpx v0.5.0 (AVX2 VP8 loop filters and six-tap/bilinear prediction, kernels
+v0.25.0), same clip, one pinned core, load 3 to 4, 7 interleaved rounds against v0.4.0, VP8 goes
+from 4942 to 3437 us per frame (median, 1.44x; the loop filters alone 4327 us); VP9 is
+unchanged. VP8 is now about 1.5 times libvpx's 2281 us.
 
 ## HEVC
 
