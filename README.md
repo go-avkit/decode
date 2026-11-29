@@ -570,6 +570,11 @@ Measured on fractal (Ryzen 9 7950X, 1-minute load 1.1 to 2.3), a test binary bui
 | VP9, 4 tile columns | 7261 | 4219 | 2526 | 0.8 x t1, 2882 |
 | VP8 | 4931 | 3494 | 3465 | 5275, 0.8 x t1, 3781 |
 
+With go-avkit/vpx v0.3.0 (AVX2 loop filters), one pinned core, load 1.8 to 2.7, best of 3, three
+interleaved rounds against the previous build, the one-thread figures are VP9 one tile 7313 to
+6053 us (1.21x), four tiles 7277 to 6060 us (1.20x), VP8 unchanged at about 5000 us. The
+two- and four-thread columns were not measured again (one core).
+
 ## HEVC
 
 The decoding is [`github.com/go-avkit/h265`](https://github.com/go-avkit/h265)
