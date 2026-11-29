@@ -575,6 +575,12 @@ interleaved rounds against the previous build, the one-thread figures are VP9 on
 6053 us (1.21x), four tiles 7277 to 6060 us (1.20x), VP8 unchanged at about 5000 us. The
 two- and four-thread columns were not measured again (one core).
 
+With go-avkit/vpx v0.4.0 (AVX2 vertical 8-tap convolve, kernels v0.23.0), same method, the
+one-thread figures are VP9 one tile 6053 to 5332 us (1.14x) and four tiles 6060 to 5373 us
+(1.13x), VP8 still about 5000 us. For scale, libvpx v1.17.0 decodes the same clip in 2648 us
+(VP9 one tile), 2534 us (four tiles) and 2281 us (VP8) on one core; the VP8 loop filter and
+six-tap kernels are the next step.
+
 ## HEVC
 
 The decoding is [`github.com/go-avkit/h265`](https://github.com/go-avkit/h265)
