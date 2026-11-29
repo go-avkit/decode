@@ -8,7 +8,7 @@
 // github.com/go-avkit/h264/decoder (go-avkit/h264, whose decoding layer was imported from oops1/go.264), the
 // second HEVC (ITU-T H.265), through
 // github.com/go-avkit/h265 (written from the specification), and VP8 and VP9 (profile 0) come
-// through github.com/thesyncim/govpx, a port of libvpx: pure Go decoders that
+// through github.com/go-avkit/vpx, a port of libvpx: pure Go decoders that
 // are checked here, picture for picture, against ffmpeg. See the README for the profiles that claim holds
 // for and the conformance bitstreams it was measured on.
 //
@@ -101,9 +101,9 @@ type Config struct {
 	// Threads is the worker count of the VP8 and VP9 decoders; H.264 and HEVC ignore it. 0 and 1
 	// decode serially, which is the default: threads cost CPU (VP9 with 8 threads uses about 4.6
 	// cores for 1.7x), so a caller chooses them knowingly. VP9 with 2 or more threads turns on
-	// govpx's row-parallel mode, which also speeds up a one-tile stream; the useful ceiling is
+	// the row-parallel mode, which also speeds up a one-tile stream; the useful ceiling is
 	// about 4. VP8 uses 2 threads whatever n >= 2 is asked. VP9 above 8 bits is decoded serially
-	// by govpx whatever is asked. The pictures are byte-identical to the serial decoder's. A
+	// whatever is asked. The pictures are byte-identical to the serial decoder's. A
 	// negative value is ErrConfig.
 	Threads int
 }

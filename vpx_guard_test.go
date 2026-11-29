@@ -6,9 +6,12 @@ package decode
 import (
 	"bytes"
 	"errors"
+	"runtime"
 	"testing"
 
-	"github.com/thesyncim/govpx"
+	avx "github.com/go-avkit/vpx"
+	avvp8 "github.com/go-avkit/vpx/vp8"
+	avvp9 "github.com/go-avkit/vpx/vp9"
 )
 
 // An empty sample is ErrSample for both codecs, not a decoder error.
@@ -33,7 +36,7 @@ func TestVPXFrameRefusesShortPlanes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	good := govpx.Image{
+	good := avx.Image{
 		Width: 3, Height: 3,
 		Y: make([]byte, 9), U: make([]byte, 4), V: make([]byte, 4),
 		YStride: 3, UStride: 2, VStride: 2,
@@ -41,13 +44,13 @@ func TestVPXFrameRefusesShortPlanes(t *testing.T) {
 	if f, err := d.vpxFrame(good, 7); err != nil || f.Width != 3 || len(f.Cb) != 4 || f.PTS != 7 {
 		t.Fatalf("good picture: %+v, %v", f, err)
 	}
-	for name, mutate := range map[string]func(*govpx.Image){
-		"zero width":  func(i *govpx.Image) { i.Width = 0 },
-		"zero height": func(i *govpx.Image) { i.Height = 0 },
-		"short Y":     func(i *govpx.Image) { i.Y = i.Y[:8] },
-		"short U":     func(i *govpx.Image) { i.U = i.U[:3] },
-		"short V":     func(i *govpx.Image) { i.V = i.V[:3] },
-		"narrow Y":    func(i *govpx.Image) { i.YStride = 2 },
+	for name, mutate := range map[string]func(*avx.Image){
+		"zero width":  func(i *avx.Image) { i.Width = 0 },
+		"zero height": func(i *avx.Image) { i.Height = 0 },
+		"short Y":     func(i *avx.Image) { i.Y = i.Y[:8] },
+		"short U":     func(i *avx.Image) { i.U = i.U[:3] },
+		"short V":     func(i *avx.Image) { i.V = i.V[:3] },
+		"narrow Y":    func(i *avx.Image) { i.YStride = 2 },
 	} {
 		img := good
 		mutate(&img)
@@ -64,8 +67,8 @@ func TestVPXFrameSamplings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	img := govpx.Image{
-		Width: 4, Height: 2, Subsampling: govpx.Subsampling422, BitDepth: 10,
+	img := avx.Image{
+		Width: 4, Height: 2, Subsampling: avx.Subsampling422, BitDepth: 10,
 		Y16: make([]uint16, 8), U16: make([]uint16, 4), V16: make([]uint16, 4),
 		YStride: 4, UStride: 2, VStride: 2,
 	}
@@ -85,7 +88,7 @@ func TestVPXFrameSamplings(t *testing.T) {
 		t.Errorf("bit depth 9: %v, want ErrBitstream", err)
 	}
 	e440 := img
-	e440.Subsampling = govpx.Subsampling440
+	e440.Subsampling = avx.Subsampling440
 	if _, err := d.vpxFrame(e440, 0); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("4:4:0: %v, want ErrUnsupported", err)
 	}
@@ -120,7 +123,7 @@ func TestVP9FramesIndex(t *testing.T) {
 	}
 }
 
-// Flush has nothing to give back (no reordering) and Close releases the govpx decoder.
+// Flush has nothing to give back (no reordering) and Close releases the VP8 or VP9 decoder.
 func TestVPXFlushAndClose(t *testing.T) {
 	for name, mk := range map[string]func(Config) (*Decoder, error){"vp8": NewVP8, "vp9": NewVP9} {
 		d, err := mk(fuzzConfig)
@@ -137,7 +140,7 @@ func TestVPXFlushAndClose(t *testing.T) {
 			t.Errorf("%s: Close = %v", name, err)
 		}
 		if d.vpx != nil {
-			t.Errorf("%s: Close left the govpx decoder", name)
+			t.Errorf("%s: Close left the decoder", name)
 		}
 		if err := d.Close(); err != nil {
 			t.Errorf("%s: second Close = %v", name, err)
@@ -152,15 +155,15 @@ func TestVPXPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	good := govpx.Image{
+	good := avx.Image{
 		Width: 2, Height: 2,
 		Y: make([]byte, 4), U: make([]byte, 1), V: make([]byte, 1),
 		YStride: 2, UStride: 1, VStride: 1,
 	}
-	if fr, err := d.vpxPicture(govpx.Image{}, false, false, 0); fr != nil || err != nil {
+	if fr, err := d.vpxPicture(avx.Image{}, false, false, 0); fr != nil || err != nil {
 		t.Errorf("hidden frame: %v, %v, want nil, nil", fr, err)
 	}
-	if _, err := d.vpxPicture(govpx.Image{Width: 2, Height: 2}, true, false, 0); !errors.Is(err, ErrBitstream) {
+	if _, err := d.vpxPicture(avx.Image{Width: 2, Height: 2}, true, false, 0); !errors.Is(err, ErrBitstream) {
 		t.Errorf("empty planes: %v, want ErrBitstream", err)
 	}
 	fr, err := d.vpxPicture(good, true, true, 5)
@@ -172,18 +175,47 @@ func TestVPXPicture(t *testing.T) {
 	}
 }
 
-// A refusal of the govpx constructor is ErrConfig.
+// A refusal of the go-avkit/vpx constructor is ErrConfig.
 func TestVPXConstructorRefusal(t *testing.T) {
 	boom := errors.New("boom")
-	old8, old9 := newGovpx8, newGovpx9
-	defer func() { newGovpx8, newGovpx9 = old8, old9 }()
-	newGovpx8 = func(govpx.DecoderOptions) (*govpx.VP8Decoder, error) { return nil, boom }
-	newGovpx9 = func(govpx.VP9DecoderOptions) (*govpx.VP9Decoder, error) { return nil, boom }
+	old8, old9 := newVPX8, newVPX9
+	defer func() { newVPX8, newVPX9 = old8, old9 }()
+	newVPX8 = func(avvp8.Options) (*avvp8.Decoder, error) { return nil, boom }
+	newVPX9 = func(avvp9.Options) (*avvp9.Decoder, error) { return nil, boom }
 	for name, mk := range map[string]func(Config) (*Decoder, error){"vp8": NewVP8, "vp9": NewVP9} {
 		d, err := mk(fuzzConfig)
 		if d != nil || !errors.Is(err, ErrConfig) || !errors.Is(err, boom) {
 			t.Errorf("%s: %v, %v, want ErrConfig wrapping the cause", name, d, err)
 		}
+	}
+}
+
+// The cap of go-avkit/vpx itself: MaxWidth/MaxHeight refuse a larger key frame as
+// ErrFrameRejected (ErrOverLimit here) before any plane is allocated, whatever Config says.
+func TestVPXPortSizeCap(t *testing.T) {
+	d9, err := avvp9.New(avvp9.Options{MaxWidth: 64, MaxHeight: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d9.Close()
+	d8, err := avvp8.New(avvp8.Options{MaxWidth: 64, MaxHeight: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d8.Close()
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	err9 := d9.DecodeWithPTS(vp9Key(4096, 4096), 0)
+	err8 := d8.DecodeWithPTS(vp8Key(4096, 4096), 0)
+	runtime.ReadMemStats(&after)
+	for name, err := range map[string]error{"vp9": err9, "vp8": err8} {
+		if !errors.Is(err, avx.ErrFrameRejected) || !errors.Is(classifyVPX(err), ErrOverLimit) {
+			t.Errorf("%s: %v, want ErrFrameRejected, class ErrOverLimit", name, err)
+		}
+	}
+	if grown := int64(after.HeapAlloc) - int64(before.HeapAlloc); grown > 8<<20 {
+		t.Errorf("the heap grew by %d bytes", grown)
 	}
 }
 
@@ -247,19 +279,19 @@ func bitString16(v int) string {
 	return s
 }
 
-// classifyVPX maps govpx's errors onto this package's, and leaves any other alone.
+// classifyVPX maps go-avkit/vpx's errors onto this package's, and leaves any other alone.
 func TestClassifyVPX(t *testing.T) {
 	other := errors.New("other")
 	for _, c := range []struct {
 		in   error
 		want error
 	}{
-		{govpx.ErrVP9NotImplemented, ErrUnsupported},
-		{govpx.ErrFrameRejected, ErrOverLimit},
-		{govpx.ErrClosed, ErrClosed},
-		{govpx.ErrInvalidData, ErrBitstream},
-		{govpx.ErrInvalidVP9Data, ErrBitstream},
-		{govpx.ErrNeedKeyFrame, ErrBitstream},
+		{avx.ErrVP9NotImplemented, ErrUnsupported},
+		{avx.ErrFrameRejected, ErrOverLimit},
+		{avx.ErrClosed, ErrClosed},
+		{avx.ErrInvalidData, ErrBitstream},
+		{avx.ErrInvalidVP9Data, ErrBitstream},
+		{avx.ErrNeedKeyFrame, ErrBitstream},
 		{other, other},
 	} {
 		if got := classifyVPX(c.in); !errors.Is(got, c.want) {
@@ -269,7 +301,7 @@ func TestClassifyVPX(t *testing.T) {
 	if got := classifyVPX(other); got != other {
 		t.Errorf("an unknown error was wrapped: %v", got)
 	}
-	if got := classifyVPX(govpx.ErrClosed); got != ErrClosed {
+	if got := classifyVPX(avx.ErrClosed); got != ErrClosed {
 		t.Errorf("ErrClosed = %v", got)
 	}
 }

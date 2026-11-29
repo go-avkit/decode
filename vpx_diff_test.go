@@ -113,14 +113,15 @@ var sentinelPairs = []struct{ port, ref error }{
 }
 
 // errClass names the class decode gives an error (classifyVPX), one of its sentinels or "other".
+// An error of govpx is first replaced by its twin in go-avkit/vpx.
 func errClass(err error, port bool) string {
 	if err == nil {
 		return ""
 	}
-	if port {
+	if !port {
 		for _, p := range sentinelPairs {
-			if errors.Is(err, p.port) {
-				err = p.ref
+			if errors.Is(err, p.ref) {
+				err = p.port
 				break
 			}
 		}
@@ -159,15 +160,15 @@ func newDiffPair(vp9on bool, threads int) (*diffPair, error) {
 	cfg := Config{Threads: threads}
 	if vp9on {
 		side = int(min(int64(fuzzConfig.frameMBs())*16, 1<<16))
-		ref, err := govpx.NewVP9Decoder(vp9Options(cfg, side))
+		refo := govpx.VP9DecoderOptions{MaxWidth: side, MaxHeight: side}
+		if threads >= 2 {
+			refo.Threads, refo.DecoderRowMT = threads, true
+		}
+		ref, err := govpx.NewVP9Decoder(refo)
 		if err != nil {
 			return nil, err
 		}
-		o := vp9.Options{MaxWidth: side, MaxHeight: side}
-		if threads >= 2 {
-			o.Threads, o.RowMT = threads, true
-		}
-		port, err := vp9.New(o)
+		port, err := vp9.New(vp9Options(cfg, side))
 		if err != nil {
 			return nil, err
 		}
@@ -203,15 +204,15 @@ func newDiffPair(vp9on bool, threads int) (*diffPair, error) {
 			stop: func() { ref.Close(); port.Close() },
 		}, nil
 	}
-	ref, err := govpx.NewVP8Decoder(vp8Options(cfg, side))
+	refo := govpx.DecoderOptions{MaxWidth: side, MaxHeight: side}
+	if threads >= 2 {
+		refo.Threads = 2
+	}
+	ref, err := govpx.NewVP8Decoder(refo)
 	if err != nil {
 		return nil, err
 	}
-	o := vp8.Options{MaxWidth: side, MaxHeight: side}
-	if threads >= 2 {
-		o.Threads = 2
-	}
-	port, err := vp8.New(o)
+	port, err := vp8.New(vp8Options(cfg, side))
 	if err != nil {
 		return nil, err
 	}

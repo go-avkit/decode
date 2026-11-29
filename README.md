@@ -10,7 +10,7 @@ Video and audio decoders for [avkit](https://github.com/go-avkit/avkit), pure Go
 no cgo. Video: **H.264** (ITU-T H.264 | ISO/IEC 14496-10) and **HEVC / H.265**
 (ITU-T H.265 | ISO/IEC 23008-2), Main and Main 10 in 4:2:0, and since v0.15.0 every
 chroma format (4:0:0, 4:2:2, 4:4:4) at 8 to 16 bits for HEVC, and **VP8** and **VP9**
-(profile 0, 8-bit 4:2:0) through [govpx](https://github.com/thesyncim/govpx) (see [VP8 and VP9](#vp8-and-vp9)). Audio: FLAC, MP3 and
+(profile 0, 8-bit 4:2:0) through [go-avkit/vpx](https://github.com/go-avkit/vpx) (see [VP8 and VP9](#vp8-and-vp9)). Audio: FLAC, MP3 and
 Opus, AAC-LC and HE-AAC v1 (SBR) since v0.6.0, and HE-AAC v2 (Parametric Stereo)
 since v0.7.0, with the full profile (procedure B, IPD/OPD) by default since v0.8.0; on one core it takes
 about 1.6 times ffmpeg's CPU time on an x86 server core and about 1.1 times on an Apple M4,
@@ -389,8 +389,12 @@ track may return.
 entry is `vp08` or `vp09`; `decode.NewVP8(cfg)` and `decode.NewVP9(cfg)` take samples directly
 (one VP8 frame, or one VP9 frame or superframe, as MP4 and Matroska store them: no parameter
 sets, no length prefix, and `DecodeAnnexB` is `ErrUnsupported`). The decoding is
-[`github.com/thesyncim/govpx`](https://github.com/thesyncim/govpx) (BSD-3, pure Go, a port of
-libvpx; it is a dependency of this module, its decoder only). The pictures come out in decoding
+[`github.com/go-avkit/vpx`](https://github.com/go-avkit/vpx) v0.1.0 (BSD-3, pure Go, a port of
+libvpx; the decoders only, no encoder). Since this release it replaces
+[govpx](https://github.com/thesyncim/govpx), which the port was taken from and which is now used
+only by the tests, as the oracle of a differential comparison (`TestVPXDifferentialVectors`,
+`TestVPXDifferentialStreams`: the two decoders give the same pictures, errors and frame counts on
+all 376 libvpx vectors, serial and with 4 threads). The pictures come out in decoding
 order (these codecs do not reorder), hidden frames (alt-ref) update the references and give no
 picture, and `Frame.PTS` is the sample's.
 
@@ -401,12 +405,18 @@ picture, and `Frame.PTS` is the sample's.
 
 Bounds: the size a frame header declares is read here (VP8 key frame, VP9 uncompressed header of
 every frame of a superframe) and refused as `ErrOverLimit` when it is over `Config.MaxFrameMBs`
-or its Frame is over 2^31-1 bytes, before govpx allocates anything (`TestVPXSizeBomb`, under a
-memory limit). Fuzzed (`FuzzVP8Sample`, `FuzzVP9Sample`, `FuzzVP9FrameSize`, corpus committed):
-govpx did not panic on any of the inputs tried, so there is no `recover` around it.
+or its Frame is over 2^31-1 bytes, before the decoder allocates anything (`TestVPXSizeBomb`, under a
+memory limit); the decoders also carry their own cap (`TestVPXPortSizeCap`: a key frame over
+`MaxWidth` or `MaxHeight` is refused before any plane exists). Fuzzed (`FuzzVP8Sample`,
+`FuzzVP9Sample`, `FuzzVP9FrameSize`, corpus committed, and `FuzzVP8Differential` and
+`FuzzVP9Differential` against govpx): the decoders did not panic on any of the inputs tried, so
+there is no `recover` around them. `Frame.Corrupt` is carried from the decoder's own flag, but the
+decoders run without error concealment, so a damaged frame is an error and not a flagged picture
+(195 bit-flipped samples of the committed streams gave 113 errors and 82 clean pictures, never a
+Corrupt one).
 
-Equality with ffmpeg (its native decoders, `-f framemd5 -pix_fmt yuv420p`; govpx claims
-byte-exactness with libvpx): the 5 committed streams in `testdata/vpx` (VP8 with alt-ref frames,
+Equality with ffmpeg (its native decoders, `-f framemd5 -pix_fmt yuv420p`; the port is checked
+against libvpx's own vectors, below): the 5 committed streams in `testdata/vpx` (VP8 with alt-ref frames,
 VP8 and VP9 at 161x97, VP9 with alt-ref superframes, VP9 with two tile columns; how they were
 made is in `testdata/vpx/README.md`) match on every picture, through `DecodeTrack`, `Frames` and
 `PosterFrame`.
@@ -415,9 +425,11 @@ libvpx's own decoder test vectors (`test/test_vectors.cc`: 376 streams; the per-
 files are committed in `testdata/libvpx`, the streams are not): `TestLibvpxVectors` runs when
 `LIBVPX_VECTORS_DIR` points at them (`go run ./vpxfetch` in `tools` downloads them) and skips
 loudly otherwise. With the directory set, a vector missing from it fails the test. Results with
-govpx v0.5.2: **373 match libvpx on every picture** (all VP8 vectors, and all VP9 vectors of
+go-avkit/vpx v0.1.0: **373 match libvpx on every picture** (all VP8 vectors, and all VP9 vectors of
 profiles 0 to 3 except the 4:4:0 ones), **3 are refused** (the `yuv440` vectors, as `ErrUnsupported`
-naming 4:4:0), **0 differ**, with and without `GOEXPERIMENT=simd`. There is no list of known
+naming 4:4:0), **0 differ**, in the four configurations (0 and 4 threads, with and without
+`Recycle`, under `-race`) and, as `TestVPXDifferentialVectors`, picture for picture against govpx
+v0.5.3 (before the switch: govpx v0.5.2, same counts; with and without `GOEXPERIMENT=simd`). There is no list of known
 failures: until govpx v0.3.1 (out-of-frame coefficient contexts at partial frame edges, fixed in
 govpx PR 136) 32 profile 0 vectors failed (the `resize` streams, three `size-WxH` streams and
 `size-lf-1920x1080`), and any vector that differs now fails the test. The `container` reader fails
@@ -426,10 +438,10 @@ test cuts their blocks itself.
 
 ### Building with SIMD
 
-govpx has native-SIMD kernels (Go 1.27 `simd/archsimd`, no assembly) for the VP9 8-tap convolve,
-the VP8 and VP9 loop filters, the VP8 six-tap and the transforms. They are compiled **only** when
-the program is built with `GOEXPERIMENT=simd` (amd64 with AVX2, or arm64); otherwise govpx runs
-its scalar Go code, which is what a plain `go build` gives you. A library cannot set
+go-avkit/vpx has native-SIMD kernels (Go 1.27 `simd/archsimd`, no assembly) for the VP9 8-tap
+convolve, the VP8 and VP9 loop filters, the VP8 six-tap and the transforms. They are compiled
+**only** when the program is built with `GOEXPERIMENT=simd` (amd64 with AVX2, or arm64); otherwise
+it runs its scalar Go code, which is what a plain `go build` gives you. A library cannot set
 `GOEXPERIMENT` for the programs that import it, so the choice is yours at build time:
 
 ```sh
@@ -437,8 +449,9 @@ GOEXPERIMENT=simd go build ./...
 ```
 
 It needs the Go 1.27 toolchain (CI uses 1.27.4; the go.mod floor is 1.27.1) and changes nothing
-in the API or the output. govpx exports no way to ask which path is active, so this package does
-not either.
+in the API or the output. The decoder exports no way to ask which path is active, so this package
+does not either. The tables below were measured with govpx, before the switch; the figures of the
+current decoder are under [Performance floor](#performance-floor).
 
 Measured on one core of an AMD Zen 4 (amd64; ABBA rounds, one test binary per mode, same
 commit, `BenchmarkDecode*` whole-file decodes, median time per frame):
@@ -517,10 +530,9 @@ whole-file decode:
 
 `Config.Threads` sets the worker count of the VP8 and VP9 decoders. **The default is 1** (0 and 1
 decode serially): threads cost CPU, and a caller on a shared machine should choose them knowingly.
-VP9 with `Threads >= 2` turns on govpx's row-parallel decoding (`Threads` with `DecoderRowMT`);
-`Threads` without row-MT would slow a one-tile stream by 11 %, and the threaded loop filter adds
-nothing once row-MT is on, so neither is used. VP8 uses 2 threads for any `Threads >= 2`, because
-govpx's gain is flat from 2 to 8. VP9 above 8 bits is decoded serially whatever is asked. The
+VP9 with `Threads >= 2` turns on row-parallel decoding (`Threads` with `RowMT`);
+`Threads` without row-MT would slow a one-tile stream by 11 % and is not used. VP8 uses 2 threads
+for any `Threads >= 2`, because the gain was flat from 2 to 8 when it was measured. VP9 above 8 bits is decoded serially whatever is asked. The
 pictures are byte-identical to the serial decoder's: `TestLibvpxVectorsThreaded` gives 373 of 376
 libvpx vectors matching (3 4:4:0 refused, 0 differ) with 4 threads, with and without
 `GOEXPERIMENT=simd` and under `-race`, and `TestVPXThreadsMatchSerial` compares 1, 2, 4 and 8
@@ -539,7 +551,24 @@ decode time includes the copy of each picture into a fresh `Frame`:
 | VP8 | 2874 | 2008 (1.43x) | 2011 (1.43x) | 2010 (1.43x) |
 
 The useful ceiling is about 4 threads. The clips are synthetic, and the arm64 gain was not
-measured (the output was checked identical there).
+measured (the output was checked identical there). These figures are govpx's.
+
+### Performance floor
+
+`TestVPXPerfFloor` (set `VPX_FLOOR_DIR` to a directory holding `crowd-vp8.ivf`,
+`crowd-vp9-1tile.ivf` and `crowd-vp9-4tile.ivf`, the `crowd_run` 1080p50 clip encoded with libvpx;
+it skips loudly otherwise, and above a 1-minute load of 8) fails when the decoder is slower than
+the floor of milestone M0 of [go-avkit/vpx](https://github.com/go-avkit/vpx): VP9 one tile at most
+7645 us per frame on one thread and VP8 at most 5275 us, two threads at most 0.8 of one, and four
+threads at most 1.05 times govpx's (VP9 four tiles 2745 us, one tile 3448 us, VP8 3601 us).
+Measured on fractal (Ryzen 9 7950X, 1-minute load 1.1 to 2.3), a test binary built with
+`GOEXPERIMENT=simd`, best of 5 interleaved rounds, `Recycle` on, microseconds per picture:
+
+| clip | 1 thread | 2 threads | 4 threads | floor |
+|---|---|---|---|---|
+| VP9, 1 tile column | 7197 | 4289 | 3234 | 7645, 0.8 x t1, 3620 |
+| VP9, 4 tile columns | 7261 | 4219 | 2526 | 0.8 x t1, 2882 |
+| VP8 | 4931 | 3494 | 3465 | 5275, 0.8 x t1, 3781 |
 
 ## HEVC
 

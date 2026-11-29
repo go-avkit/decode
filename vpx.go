@@ -9,14 +9,16 @@ import (
 	"slices"
 
 	"github.com/go-avkit/avkit/container"
-	"github.com/thesyncim/govpx"
+	avx "github.com/go-avkit/vpx"
+	avvp8 "github.com/go-avkit/vpx/vp8"
+	avvp9 "github.com/go-avkit/vpx/vp9"
 )
 
-// vpx holds the VP8 or VP9 decoder of a Decoder (github.com/thesyncim/govpx, a pure Go port
+// vpx holds the VP8 or VP9 decoder of a Decoder (github.com/go-avkit/vpx, a pure Go port
 // of libvpx).
 type vpx struct {
-	vp8 *govpx.VP8Decoder
-	vp9 *govpx.VP9Decoder
+	vp8 *avvp8.Decoder
+	vp9 *avvp9.Decoder
 	// free holds the planes of Frames given back with Recycle, at most maxFreePlanes sets.
 	free []planeSet
 }
@@ -94,10 +96,10 @@ func NewVP9(cfg Config) (*Decoder, error) {
 	return newVPX(cfg, true)
 }
 
-// The govpx constructors, replaceable so that a test can make one refuse.
+// The go-avkit/vpx constructors, replaceable so that a test can make one refuse.
 var (
-	newGovpx8 = govpx.NewVP8Decoder
-	newGovpx9 = govpx.NewVP9Decoder
+	newVPX8 = avvp8.New
+	newVPX9 = avvp9.New
 )
 
 func newVPX(cfg Config, vp9 bool) (*Decoder, error) {
@@ -109,10 +111,10 @@ func newVPX(cfg Config, vp9 bool) (*Decoder, error) {
 	var err error
 	if vp9 {
 		side := int(min(int64(cfg.frameMBs())*16, 1<<16)) // VP9 sizes are 16 bits plus one
-		d.vpx.vp9, err = newGovpx9(vp9Options(cfg, side))
+		d.vpx.vp9, err = newVPX9(vp9Options(cfg, side))
 	} else {
 		side := int(min(int64(cfg.frameMBs())*16, 1<<14-1)) // VP8 sizes are 14 bits
-		d.vpx.vp8, err = newGovpx8(vp8Options(cfg, side))
+		d.vpx.vp8, err = newVPX8(vp8Options(cfg, side))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
@@ -120,21 +122,21 @@ func newVPX(cfg Config, vp9 bool) (*Decoder, error) {
 	return d, nil
 }
 
-// vp9Options maps Config.Threads: n >= 2 is govpx Threads with row-MT. Threads without row-MT
-// slows a one-tile stream, and loop-filter threading adds nothing once row-MT is on (study of
-// 2026-11-26, section 4.2), so neither DecoderLoopFilterOpt nor Threads alone is ever set.
-func vp9Options(cfg Config, side int) govpx.VP9DecoderOptions {
-	o := govpx.VP9DecoderOptions{MaxWidth: side, MaxHeight: side}
+// vp9Options maps Config.Threads: n >= 2 is Threads with row-MT. Threads without row-MT
+// slows a one-tile stream (study of 2026-11-26, section 4.2), so RowMT is never set without
+// Threads, nor Threads without RowMT.
+func vp9Options(cfg Config, side int) avvp9.Options {
+	o := avvp9.Options{MaxWidth: side, MaxHeight: side}
 	if cfg.Threads >= 2 {
-		o.Threads, o.DecoderRowMT = cfg.Threads, true
+		o.Threads, o.RowMT = cfg.Threads, true
 	}
 	return o
 }
 
-// vp8Options maps Config.Threads: n >= 2 is 2 threads, since govpx's two-stage row pipeline gains
+// vp8Options maps Config.Threads: n >= 2 is 2 threads, since the two-stage row pipeline gains
 // the same 1.46x from 2 to 8 and no more.
-func vp8Options(cfg Config, side int) govpx.DecoderOptions {
-	o := govpx.DecoderOptions{MaxWidth: side, MaxHeight: side}
+func vp8Options(cfg Config, side int) avvp8.Options {
+	o := avvp8.Options{MaxWidth: side, MaxHeight: side}
 	if cfg.Threads >= 2 {
 		o.Threads = 2
 	}
@@ -157,7 +159,7 @@ func (d *Decoder) vpxSample(data []byte, pts int64) ([]Frame, error) {
 	}
 	v := d.vpx
 	var (
-		img       govpx.Image
+		img       avx.Image
 		ok        bool
 		corrupted bool
 		err       error
@@ -181,7 +183,7 @@ func (d *Decoder) vpxSample(data []byte, pts int64) ([]Frame, error) {
 
 // vpxPicture turns the decoder's output for one sample into the frames to return: none for a
 // hidden frame (references updated, nothing to show), one otherwise.
-func (d *Decoder) vpxPicture(img govpx.Image, ok, corrupted bool, pts int64) ([]Frame, error) {
+func (d *Decoder) vpxPicture(img avx.Image, ok, corrupted bool, pts int64) ([]Frame, error) {
 	if !ok {
 		return nil, nil
 	}
@@ -194,15 +196,15 @@ func (d *Decoder) vpxPicture(img govpx.Image, ok, corrupted bool, pts int64) ([]
 }
 
 // vpxFrame copies the decoder's picture, whose planes alias decoder storage, into a Frame.
-func (d *Decoder) vpxFrame(img govpx.Image, pts int64) (Frame, error) {
+func (d *Decoder) vpxFrame(img avx.Image, pts int64) (Frame, error) {
 	w, h := img.Width, img.Height
 	var chroma Chroma
 	switch img.Subsampling {
-	case govpx.Subsampling420:
+	case avx.Subsampling420:
 		chroma = Chroma420
-	case govpx.Subsampling422:
+	case avx.Subsampling422:
 		chroma = Chroma422
-	case govpx.Subsampling444:
+	case avx.Subsampling444:
 		chroma = Chroma444
 	default: // 4:4:0, which Frame cannot describe
 		return Frame{}, fmt.Errorf("%w: VP9 4:4:0 chroma sampling (Frame has 4:0:0, 4:2:0, 4:2:2 and 4:4:4)", ErrUnsupported)
@@ -323,7 +325,7 @@ func vp9Sizes(data []byte) [][2]int {
 }
 
 // vp9Frames splits a superframe by its index (VP9 specification Annex B); a packet without a
-// well-formed index is one frame, as govpx reads it.
+// well-formed index is one frame, as go-avkit/vpx reads it.
 func vp9Frames(data []byte) [][]byte {
 	n := len(data)
 	m := data[n-1]
@@ -440,16 +442,16 @@ func (r *bitReader) u(n int) uint32 {
 	return v
 }
 
-// classifyVPX maps govpx's errors onto this package's.
+// classifyVPX maps go-avkit/vpx's errors onto this package's.
 func classifyVPX(err error) error {
 	switch {
-	case errors.Is(err, govpx.ErrVP9NotImplemented):
+	case errors.Is(err, avx.ErrVP9NotImplemented):
 		return fmt.Errorf("%w: %w", ErrUnsupported, err)
-	case errors.Is(err, govpx.ErrFrameRejected):
+	case errors.Is(err, avx.ErrFrameRejected):
 		return fmt.Errorf("%w: %w", ErrOverLimit, err)
-	case errors.Is(err, govpx.ErrClosed):
+	case errors.Is(err, avx.ErrClosed):
 		return ErrClosed
-	case errors.Is(err, govpx.ErrInvalidData), errors.Is(err, govpx.ErrInvalidVP9Data), errors.Is(err, govpx.ErrNeedKeyFrame):
+	case errors.Is(err, avx.ErrInvalidData), errors.Is(err, avx.ErrInvalidVP9Data), errors.Is(err, avx.ErrNeedKeyFrame):
 		return fmt.Errorf("%w: %w", ErrBitstream, err)
 	}
 	return err
