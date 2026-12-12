@@ -585,6 +585,14 @@ v0.25.0), same clip, one pinned core, load 3 to 4, 7 interleaved rounds against 
 from 4942 to 3437 us per frame (median, 1.44x; the loop filters alone 4327 us); VP9 is
 unchanged. VP8 is now about 1.5 times libvpx's 2281 us.
 
+With go-avkit/vpx v0.5.7 (kernels v0.27.2; decode v0.20.5), through decode itself, VP9 one tile,
+one pinned core, `GOEXPERIMENT=simd` `GOAMD64=v1`, 9 interleaved rounds, load 1.3 to 1.6, median:
+4774 us per frame for v0.20.4 and 4410 us for v0.20.5 (1.083x). The vpx decoder alone (another
+session) went from 4360 to 4011 us, 1.087x (+8.7 % since v0.5.2). libvpx v1.17.0 `--threads=1`
+decodes the clip in about 2471 us, so the vpx decoder alone is about 1.62 times libvpx (4011 / 2471)
+and through decode about 1.78 times (4410 / 2471); the sessions differ, so the ratios are not
+strictly comparable.
+
 ## HEVC
 
 The decoding is [`github.com/go-avkit/h265`](https://github.com/go-avkit/h265)
