@@ -7,7 +7,7 @@ require (
 	github.com/go-avkit/bitstream v0.4.0
 	github.com/go-avkit/h264 v0.15.0
 	github.com/go-avkit/h265 v0.24.2
-	github.com/go-avkit/vpx v0.5.7
+	github.com/go-avkit/vpx v0.5.9
 	github.com/go-dsp/signal v0.2.0
 	github.com/go-fft/fft v0.45.0
 	github.com/go-simd/floats v0.44.0

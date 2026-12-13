@@ -6,6 +6,7 @@ package decode
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/go-avkit/avkit/container"
@@ -122,11 +123,20 @@ func newVPX(cfg Config, vp9 bool) (*Decoder, error) {
 	return d, nil
 }
 
+// maxPixels is the area bound handed to go-avkit/vpx (its Options.MaxPixels): Config.MaxFrameMBs
+// macroblocks of 256 luma samples. go-avkit/vpx bounds a frame by default (vpx v0.5.9, 35651584
+// pixels), so a Config that allows more must say so there too; a frame over it is refused there with
+// ErrFrameTooLarge, which wraps ErrFrameRejected and so is ErrOverLimit here. checkVPX refuses it
+// first, so this is the second wall. Clamped to fit an int on a 32-bit build.
+func maxPixels(cfg Config) int {
+	return int(min(int64(cfg.frameMBs())*256, math.MaxInt32))
+}
+
 // vp9Options maps Config.Threads: n >= 2 is Threads with row-MT. Threads without row-MT
 // slows a one-tile stream (study of 2026-11-26, section 4.2), so RowMT is never set without
 // Threads, nor Threads without RowMT.
 func vp9Options(cfg Config, side int) avvp9.Options {
-	o := avvp9.Options{MaxWidth: side, MaxHeight: side}
+	o := avvp9.Options{MaxWidth: side, MaxHeight: side, MaxPixels: maxPixels(cfg)}
 	if cfg.Threads >= 2 {
 		o.Threads, o.RowMT = cfg.Threads, true
 	}
@@ -136,7 +146,7 @@ func vp9Options(cfg Config, side int) avvp9.Options {
 // vp8Options maps Config.Threads: n >= 2 is 2 threads, since the two-stage row pipeline gains
 // the same 1.46x from 2 to 8 and no more.
 func vp8Options(cfg Config, side int) avvp8.Options {
-	o := avvp8.Options{MaxWidth: side, MaxHeight: side}
+	o := avvp8.Options{MaxWidth: side, MaxHeight: side, MaxPixels: maxPixels(cfg)}
 	if cfg.Threads >= 2 {
 		o.Threads = 2
 	}
