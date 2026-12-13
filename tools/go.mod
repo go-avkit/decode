@@ -16,7 +16,7 @@ require (
 	github.com/go-avkit/bitstream v0.4.0 // indirect
 	github.com/go-avkit/h264 v0.15.0 // indirect
 	github.com/go-avkit/h265 v0.24.2 // indirect
-	github.com/go-avkit/vpx v0.5.7 // indirect
+	github.com/go-avkit/vpx v0.5.9 // indirect
 	github.com/go-dsp/signal v0.2.0 // indirect
 	github.com/go-fft/fft v0.45.0 // indirect
 	github.com/go-numerics/special v0.4.0 // indirect
