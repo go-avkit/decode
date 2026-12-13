@@ -127,9 +127,13 @@ func newVPX(cfg Config, vp9 bool) (*Decoder, error) {
 // macroblocks of 256 luma samples. go-avkit/vpx bounds a frame by default (vpx v0.5.9, 35651584
 // pixels), so a Config that allows more must say so there too; a frame over it is refused there with
 // ErrFrameTooLarge, which wraps ErrFrameRejected and so is ErrOverLimit here. checkVPX refuses it
-// first, so this is the second wall. Clamped to fit an int on a 32-bit build.
+// first, so this is the second wall. Saturates at the largest int rather than wrapping.
 func maxPixels(cfg Config) int {
-	return int(min(int64(cfg.frameMBs())*256, math.MaxInt32))
+	mbs := cfg.frameMBs()
+	if mbs > math.MaxInt/256 {
+		return math.MaxInt
+	}
+	return mbs * 256
 }
 
 // vp9Options maps Config.Threads: n >= 2 is Threads with row-MT. Threads without row-MT

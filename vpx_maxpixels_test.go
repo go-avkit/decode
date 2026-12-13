@@ -5,6 +5,7 @@ package decode
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	avx "github.com/go-avkit/vpx"
@@ -26,7 +27,6 @@ func TestVPXMaxPixelsFollowsConfig(t *testing.T) {
 		{0, DefaultMaxFrameMBs * 256},
 		{1000, 1000 * 256},
 		{1 << 18, 1 << 26}, // 8192x8192, above vpx's own default
-		{1 << 40, 1<<31 - 1},
 	} {
 		for _, mk := range []func(Config) (*Decoder, error){NewVP8, NewVP9} {
 			d, err := mk(Config{MaxFrameMBs: tc.mbs})
@@ -38,6 +38,18 @@ func TestVPXMaxPixelsFollowsConfig(t *testing.T) {
 		if got8.MaxPixels != tc.want || got9.MaxPixels != tc.want {
 			t.Errorf("MaxFrameMBs %d: vpx MaxPixels VP8 %d, VP9 %d; want %d", tc.mbs, got8.MaxPixels, got9.MaxPixels, tc.want)
 		}
+	}
+}
+
+// The product saturates; a wrapped negative would read as "no bound" and 0 as the default.
+func TestMaxPixelsSaturates(t *testing.T) {
+	for _, mbs := range []int{math.MaxInt, math.MaxInt/256 + 1} {
+		if got := maxPixels(Config{MaxFrameMBs: mbs}); got != math.MaxInt {
+			t.Errorf("MaxFrameMBs %d: maxPixels %d, want %d", mbs, got, math.MaxInt)
+		}
+	}
+	if got, want := maxPixels(Config{MaxFrameMBs: math.MaxInt / 256}), math.MaxInt/256*256; got != want {
+		t.Errorf("at the edge: maxPixels %d, want %d", got, want)
 	}
 }
 
