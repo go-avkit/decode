@@ -593,6 +593,15 @@ decodes the clip in about 2471 us, so the vpx decoder alone is about 1.62 times 
 and through decode about 1.78 times (4410 / 2471); the sessions differ, so the ratios are not
 strictly comparable.
 
+With go-avkit/vpx v0.5.19 (kernels v0.35.0: AVX2 loop filters on single and dual edges, plus the
+vpx decoder work since v0.5.9), through decode itself, same clip, one pinned core (`taskset` core 3),
+`GOEXPERIMENT=simd` `GOAMD64=v1`, 15 interleaved rounds, 3 copies of each binary, load 5.7 at the
+start and 9.4 at the end (so times are noisy, instruction counts are not): instructions per run
+97.26 G to 76.65 G (-21.2 %), cycles median 31.0 G to 25.9 G (-16.6 %), wall median 7.13 s to
+5.94 s per run (1.20x). The spread inside one variant
+is 9 to 17 %, about the size of the difference, but the ranges (min to max) of the
+two versions do not overlap.
+
 ## HEVC
 
 The decoding is [`github.com/go-avkit/h265`](https://github.com/go-avkit/h265)
