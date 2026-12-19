@@ -599,7 +599,8 @@ vpx decoder work since v0.5.9), through decode itself, same clip, one pinned cor
 start and 9.4 at the end (so times are noisy, instruction counts are not): instructions per run
 97.26 G to 76.65 G (-21.2 %), cycles median 31.0 G to 25.9 G (-16.6 %), wall median 7.13 s to
 5.94 s per run (1.20x). The spread inside one variant
-(9 to 17 %) is smaller than the difference.
+is 9 to 17 %, about the size of the difference, but the ranges (min to max) of the
+two versions do not overlap.
 
 ## HEVC
 
