@@ -3,30 +3,30 @@ module github.com/go-avkit/decode
 go 1.27.5
 
 require (
-	github.com/go-avkit/avkit v0.16.0
+	github.com/go-avkit/avkit v0.25.1
 	github.com/go-avkit/bitstream v0.4.0
-	github.com/go-avkit/h264 v0.15.0
+	github.com/go-avkit/h264 v0.16.0
 	github.com/go-avkit/h265 v0.24.2
-	github.com/go-avkit/vpx v0.5.19
+	github.com/go-avkit/vpx v0.5.22
 	github.com/go-dsp/signal v0.2.0
-	github.com/go-fft/fft v0.45.0
-	github.com/go-simd/floats v0.44.0
+	github.com/go-fft/fft v0.55.4
+	github.com/go-simd/floats v0.44.3
 	github.com/mewkiz/flac v1.0.14
-	github.com/pion/opus v0.1.0
+	github.com/pion/opus v0.2.0
 	github.com/thesyncim/govpx v0.5.3
-	github.com/tphakala/go-mp3 v0.3.0
-	golang.org/x/sys v0.49.0
+	github.com/tphakala/go-mp3 v0.6.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
-	github.com/Eyevinn/mp4ff v0.62.1 // indirect
+	github.com/Eyevinn/mp4ff v0.63.0 // indirect
 	github.com/asticode/go-astikit v0.30.0 // indirect
 	github.com/asticode/go-astits v1.17.0 // indirect
 	github.com/at-wat/ebml-go v0.19.4 // indirect
 	github.com/go-numerics/special v0.4.0 // indirect
-	github.com/go-videodsp/kernels v0.35.0 // indirect
+	github.com/go-videodsp/kernels v0.38.0 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
-	github.com/tphakala/simd v1.16.0 // indirect
+	github.com/tphakala/simd v1.20.0 // indirect
 )
